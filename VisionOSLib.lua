@@ -663,11 +663,9 @@ function VisionOS:CreateWindow(opts)
 	local rimRot, waveT = 90, 0
 	track(RunService.RenderStepped:Connect(function(dt)
 		if not alive or not rootGui.Parent then return end
-		local targetW = ISPR.w.g
-		if not state.expanded and not state.inPillAlert and ISPR.hoverPeek then
-			targetW += 10
-		end
-		ISPR.w.g = targetW
+		if not state.expanded and not state.inPillAlert then
+	ISPR.w.g = pillW + (ISPR.hoverPeek and 10 or 0)
+end
 		stepSpring(ISPR.w, dt, ISPR.omega, ISPR.zeta)
 		stepSpring(ISPR.h, dt, ISPR.omega, ISPR.zeta)
 		stepSpring(ISPR.r, dt, ISPR.omega, ISPR.zeta)
