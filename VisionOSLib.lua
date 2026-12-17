@@ -113,7 +113,7 @@ local function addDepthShadows(parent)
 	end)
 end
 
-local function stepSpring(s, dt, omega, zeta)
+local function stepSpring(s, dt, omega, zeta, eps, vEps)
 	dt = math.min(dt or 0.016, 0.1)
 	local n = math.clamp(math.ceil(dt * 240), 1, 24)
 	local h = dt / n
@@ -121,9 +121,19 @@ local function stepSpring(s, dt, omega, zeta)
 		s.v += (-omega * omega * (s.x - s.g) - 2 * zeta * omega * s.v) * h
 		s.x += s.v * h
 	end
-	if math.abs(s.x - s.g) < 0.05 and math.abs(s.v) < 0.5 then
+	if math.abs(s.x - s.g) < (eps or 0.05) and math.abs(s.v) < (vEps or 0.5) then
 		s.x, s.v = s.g, 0
 	end
+end
+
+local function formatSliderValue(val, step)
+	local s = tostring(step)
+	local dot = string.find(s, ".", 1, true)
+	if dot then
+		local decimals = #s - dot
+		return string.format("%." .. decimals .. "f", val)
+	end
+	return tostring(math.floor(val + 0.5))
 end
 
 local function addHoverGlass(btn, hoverBoost)
@@ -279,19 +289,20 @@ function VisionOS:CreateWindow(opts)
 	end
 
 	local state = {
-		expanded    = opts.StartExpanded ~= false,
-		hidden      = false,
-		docked      = true,
-		dockMode    = (opts.Dock == "left") and "left" or "top",
-		inPillAlert = false,
-		alertToken  = 0,
-		hideToken   = 0,
-		accentKey   = ACCENT_THEMES[opts.Accent] and opts.Accent or "blue",
-		glassKey    = GLASS_PRESETS[opts.Glass] and opts.Glass or "balanced",
-		activeTab   = nil,
-		tabs        = {},
-		tabOrder    = {},
-		sliders     = {},
+		expanded      = opts.StartExpanded ~= false,
+		hidden        = false,
+		docked        = true,
+		dockMode      = (opts.Dock == "left") and "left" or "top",
+		inPillAlert   = false,
+		alertToken    = 0,
+		hideToken     = 0,
+		accentKey     = ACCENT_THEMES[opts.Accent] and opts.Accent or "blue",
+		glassKey      = GLASS_PRESETS[opts.Glass] and opts.Glass or "balanced",
+		activeTab     = nil,
+		tabs          = {},
+		tabOrder      = {},
+		sliders       = {},
+		accentButtons = {},
 	}
 
 	local accentCol = ACCENT_THEMES[state.accentKey].color
@@ -452,9 +463,10 @@ function VisionOS:CreateWindow(opts)
 		BackgroundColor3 = GLASS.WHITE, BackgroundTransparency = 0.92, BorderSizePixel = 0, ZIndex = 6,
 	})
 
-	local railList = create("Frame", {
+	local railList = create("ScrollingFrame", {
 		Parent = sideRail, Name = "RailList", Position = UDim2.new(0, 6, 0, 47), Size = UDim2.new(1, -12, 1, -53),
-		BackgroundTransparency = 1, ZIndex = 6,
+		BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.new(0, 0, 0, 0),
+		ScrollBarThickness = 0, TopImage = "", BottomImage = "", ZIndex = 6,
 	})
 	local tabThumb = create("Frame", {
 		Parent = railList, Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 0, 30),
@@ -473,11 +485,12 @@ function VisionOS:CreateWindow(opts)
 	create("UICorner", { Parent = cardDot, CornerRadius = UDim.new(1, 0) })
 
 	local pageTitleLbl = create("TextLabel", {
-		Parent = hdr, BackgroundTransparency = 1, Position = UDim2.new(0, 17, 0, 1), Size = UDim2.new(1, -145, 0, 15),
-		Font = Enum.Font.GothamBold, Text = title, TextColor3 = GLASS.TEXT, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
+		Parent = hdr, BackgroundTransparency = 1, Position = UDim2.new(0, 17, 0, 1), Size = UDim2.new(1, -165, 0, 15),
+		Font = Enum.Font.GothamBold, Text = title, TextColor3 = GLASS.TEXT, TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
 	})
 	local pageSubLbl = create("TextLabel", {
-		Parent = hdr, BackgroundTransparency = 1, Position = UDim2.new(0, 17, 0, 16), Size = UDim2.new(1, -145, 0, 12),
+		Parent = hdr, BackgroundTransparency = 1, Position = UDim2.new(0, 17, 0, 16), Size = UDim2.new(1, -165, 0, 12),
 		Font = Enum.Font.Gotham, Text = "", TextColor3 = GLASS.SUBTLE, TextSize = 9,
 		TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
 	})
@@ -611,15 +624,21 @@ function VisionOS:CreateWindow(opts)
 	local function attachDrag(handle, onTap)
 		local dragging, moved, dragInput, dragStart = false, false, nil, nil
 		local startAbsX, startAbsY = 0, 0
+		local stateConn = nil
+
 		handle.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				dragging, moved, dragStart = true, false, input.Position
 				local ax, ay = windowRoot.AnchorPoint.X, windowRoot.AnchorPoint.Y
 				startAbsX = windowRoot.AbsolutePosition.X + (windowRoot.AbsoluteSize.X * ax)
 				startAbsY = windowRoot.AbsolutePosition.Y + (windowRoot.AbsoluteSize.Y * ay)
-				input.Changed:Connect(function()
-					if input.UserInputState == Enum.UserInputState.End and dragging then
+
+				if stateConn then stateConn:Disconnect(); stateConn = nil end
+				stateConn = input.Changed:Connect(function()
+					if (input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel) and dragging then
 						dragging = false
+						if stateConn then stateConn:Disconnect(); stateConn = nil end
+						if not alive then return end
 						if moved then
 							local cam = workspace.CurrentCamera
 							local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -631,14 +650,20 @@ function VisionOS:CreateWindow(opts)
 							else
 								state.docked = false; clampWindowPosition(true)
 							end
-						elseif onTap then onTap() end
+						elseif onTap then
+							onTap()
+						end
 					end
 				end)
 			end
 		end)
+
 		handle.InputChanged:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				dragInput = input
+			end
 		end)
+
 		track(UserInputService.InputChanged:Connect(function(input)
 			if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
 				local delta = input.Position - dragStart
@@ -662,14 +687,16 @@ function VisionOS:CreateWindow(opts)
 	-- Spring physics + reactive rim + pill wave loop
 	local rimRot, waveT = 90, 0
 	track(RunService.RenderStepped:Connect(function(dt)
-		if not alive or not rootGui.Parent then return end
+		if not alive or not rootGui.Parent or state.hidden then return end
+
 		if not state.expanded and not state.inPillAlert then
-	ISPR.w.g = pillW + (ISPR.hoverPeek and 10 or 0)
-end
+			ISPR.w.g = pillW + (ISPR.hoverPeek and 10 or 0)
+		end
+
 		stepSpring(ISPR.w, dt, ISPR.omega, ISPR.zeta)
 		stepSpring(ISPR.h, dt, ISPR.omega, ISPR.zeta)
 		stepSpring(ISPR.r, dt, ISPR.omega, ISPR.zeta)
-		stepSpring(ISPR.sc, dt, ISPR.omega, ISPR.zeta)
+		stepSpring(ISPR.sc, dt, ISPR.omega, ISPR.zeta, 0.001, 0.01)
 
 		local cw = math.max(40, math.floor(ISPR.w.x + 0.5))
 		local ch = math.max(24, math.floor(ISPR.h.x + 0.5))
@@ -705,11 +732,16 @@ end
 
 	-- WINDOW METHODS
 	local Window = {}
+	local hideTween = nil
 
 	function Window:SetExpanded(expand)
 		if state.expanded == expand then return end
 		state.expanded = expand
-		if expand then state.inPillAlert = false; state.alertToken += 1 end
+		if expand then
+			ISPR.hoverPeek = false
+			state.inPillAlert = false
+			state.alertToken += 1
+		end
 		syncIslandState(false)
 	end
 
@@ -717,17 +749,27 @@ end
 		if state.hidden == hide then return end
 		state.hidden = hide; state.hideToken += 1
 		local myTok = state.hideToken
+		if hideTween then hideTween:Cancel(); hideTween = nil end
 		if hide then
-			local out = tween(rootScale, T.MICRO, { Scale = 0.01 })
-			out.Completed:Connect(function() if state.hideToken == myTok and state.hidden then windowRoot.Visible = false end end)
+			ISPR.hoverPeek = false
+			hideTween = tween(rootScale, T.MICRO, { Scale = 0.01 })
+			hideTween.Completed:Connect(function()
+				if state.hideToken == myTok and state.hidden then windowRoot.Visible = false end
+			end)
 			restoreChip.Visible = true; restoreChipScale.Scale = 0.82
 			tween(restoreChipScale, T.SPRING, { Scale = 1 })
 		else
 			restoreChip.Visible = false; windowRoot.Visible = true
 			syncIslandState(true)
-			local fit = getFitScale(state.expanded and baseSize.X or pillW, state.expanded and baseSize.Y or pillH)
+			local w = state.expanded and baseSize.X or (state.inPillAlert and alertW or pillW)
+			local h = state.expanded and baseSize.Y or (state.inPillAlert and alertH or pillH)
+			local fit = getFitScale(w, h)
 			ISPR.sc.x, ISPR.sc.v, ISPR.sc.g = fit * 0.84, 0, fit
 		end
+	end
+
+	function Window:SetToggleKey(newKey)
+		toggleKey = newKey
 	end
 
 	function Window:SetStatus(text, color)
@@ -743,13 +785,17 @@ end
 		if not th then return end
 		state.accentKey = themeKey
 		accentCol = th.color
-		GLASS.BLUE = th.color
 		tween(accentGlow, T.FAST, { BackgroundColor3 = th.color })
 		tween(accentWash, T.FAST, { BackgroundColor3 = th.color })
 		tween(railVerTag, T.FAST, { BackgroundColor3 = th.color, TextColor3 = th.color })
 		tween(cardDot, T.FAST, { BackgroundColor3 = th.color })
 		for _, bar in ipairs(waveBars) do tween(bar, T.FAST, { BackgroundColor3 = th.color }) end
 		for _, sl in ipairs(state.sliders) do sl.refreshTheme() end
+		for _, btn in ipairs(state.accentButtons) do
+			if btn and btn.Parent then
+				tween(btn, T.FAST, { BackgroundColor3 = th.color })
+			end
+		end
 	end
 
 	function Window:SetGlass(presetKey)
@@ -812,6 +858,7 @@ end
 
 	function Window:Destroy()
 		alive = false
+		if hideTween then hideTween:Cancel(); hideTween = nil end
 		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 		table.clear(conns)
 		if rootGui and rootGui.Parent then rootGui:Destroy() end
@@ -848,6 +895,7 @@ end
 		local tabIcon = tabOpts.Icon or "grid"
 		local idx = #state.tabOrder + 1
 		table.insert(state.tabOrder, tabId)
+		railList.CanvasSize = UDim2.new(0, 0, 0, idx * railStepY)
 
 		local isFirst = (idx == 1)
 		local btn = create("TextButton", {
@@ -924,6 +972,9 @@ end
 				create("UICorner", { Parent = b, CornerRadius = UDim.new(1, 0) })
 				addGlassRim(b, 1, useAcc and 0.55 or 0.84)
 				addHoverGlass(b, 0.08)
+				if useAcc then
+					table.insert(state.accentButtons, b)
+				end
 				b.MouseButton1Click:Connect(function()
 					if type(bOpts.Callback) == "function" then bOpts.Callback() end
 				end)
@@ -1032,7 +1083,7 @@ end
 					fillBar.Size = UDim2.new(alpha, 0, 1, 0)
 					fillBar.BackgroundColor3 = accentCol
 					knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-					valLbl.Text = tostring(curV) .. suffix
+					valLbl.Text = formatSliderValue(curV, stepV) .. suffix
 					if fire and type(sOpts.Callback) == "function" then sOpts.Callback(curV) end
 				end
 
@@ -1093,7 +1144,12 @@ end
 			function Card:AddCycle(cOpts)
 				cOpts = cOpts or {}
 				local options = cOpts.Options or { "Option 1", "Option 2" }
-				local idx = math.clamp(cOpts.Default or 1, 1, #options)
+				local idx = 1
+				if type(cOpts.Default) == "number" then
+					idx = math.clamp(cOpts.Default, 1, #options)
+				elseif cOpts.Default ~= nil then
+					idx = table.find(options, cOpts.Default) or 1
+				end
 				local prefix = tostring(cOpts.Title or "Mode") .. ": "
 
 				local b = create("TextButton", {
@@ -1105,12 +1161,24 @@ end
 				create("UICorner", { Parent = b, CornerRadius = UDim.new(1, 0) })
 				addGlassRim(b, 1, 0.84)
 				addHoverGlass(b, 0.08)
-				b.MouseButton1Click:Connect(function()
-					idx = (idx % #options) + 1
+
+				local function setChoice(target, fire)
+					local newIdx = type(target) == "number" and target or table.find(options, target)
+					if not newIdx then return end
+					idx = math.clamp(newIdx, 1, #options)
 					b.Text = prefix .. tostring(options[idx])
-					if type(cOpts.Callback) == "function" then cOpts.Callback(options[idx], idx) end
+					if fire and type(cOpts.Callback) == "function" then cOpts.Callback(options[idx], idx) end
+				end
+
+				b.MouseButton1Click:Connect(function()
+					setChoice((idx % #options) + 1, true)
 				end)
-				return b
+
+				return {
+					Set = function(_, target) setChoice(target, false) end,
+					Get = function() return options[idx], idx end,
+					Button = b,
+				}
 			end
 
 			return Card
