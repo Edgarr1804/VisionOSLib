@@ -1,5 +1,4 @@
 -- VisionOS UI Library | Glassmorphism + Dynamic Island + Damped Spring Physics
--- Extracted & packaged as a standalone reusable Roblox UI Library
 
 local cloneref = cloneref or function(v) return v end
 local gethui = gethui or function() return cloneref(game:GetService("CoreGui")) end
@@ -13,9 +12,7 @@ local _isMobile = UserInputService.TouchEnabled and not UserInputService.Keyboar
 local VisionOS = {}
 VisionOS.__index = VisionOS
 
--- =========================================================
 -- THEME & GLASS PALETTE
--- =========================================================
 local ACCENT_THEMES = {
 	blue    = { label = "Blue",    color = Color3.fromRGB(68, 146, 255) },
 	cyan    = { label = "Cyan",    color = Color3.fromRGB(64, 198, 255) },
@@ -60,9 +57,7 @@ VisionOS.Colors = GLASS
 VisionOS.Themes = ACCENT_THEMES
 VisionOS.GlassPresets = GLASS_PRESETS
 
--- =========================================================
 -- CORE HELPERS
--- =========================================================
 local function tween(obj, info, props)
 	local tw = TweenService:Create(obj, info, props)
 	tw:Play()
@@ -527,9 +522,7 @@ function VisionOS:CreateWindow(opts)
 	addHoverGlass(restoreChip, 0.08)
 	local restoreChipScale = create("UIScale", { Parent = restoreChip, Scale = 0.85 })
 
-	-- =========================================================
 	-- SPRING-PHYSICS MORPH & DRAG CONTROLLER
-	-- =========================================================
 	local ISPR = {
 		w  = { x = baseSize.X, v = 0, g = baseSize.X },
 		h  = { x = baseSize.Y, v = 0, g = baseSize.Y },
@@ -712,9 +705,7 @@ function VisionOS:CreateWindow(opts)
 		end
 	end))
 
-	-- =========================================================
 	-- WINDOW METHODS
-	-- =========================================================
 	local Window = {}
 
 	function Window:SetExpanded(expand)
@@ -850,9 +841,7 @@ function VisionOS:CreateWindow(opts)
 		end
 	end
 
-	-- =========================================================
 	-- TAB & BENTO CARD BUILDERS
-	-- =========================================================
 	function Window:AddTab(tabOpts)
 		tabOpts = tabOpts or {}
 		local tabId = tabOpts.Id or ("tab_" .. tostring(#state.tabOrder + 1))
@@ -1132,9 +1121,7 @@ function VisionOS:CreateWindow(opts)
 		return Tab
 	end
 
-	-- =========================================================
 	-- INTERACTION WIRING
-	-- =========================================================
 	pillView.MouseEnter:Connect(function() ISPR.hoverPeek = true end)
 	pillView.MouseLeave:Connect(function() ISPR.hoverPeek = false end)
 
