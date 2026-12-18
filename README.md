@@ -5,7 +5,7 @@ A single-file Roblox UI library inspired by visionOS, built with layered glassmo
 ## Loadstring
 
 ```lua
-local VisionOS = loadstring(game:HttpGet("[https://raw.githubusercontent.com/Edgarr1804/VisionOSLib/refs/heads/main/VisionOSLib.lua](https://raw.githubusercontent.com/Edgarr1804/VisionOSLib/refs/heads/main/VisionOSLib.lua)"))()
+local VisionOS = loadstring(game:HttpGet("https://raw.githubusercontent.com/Edgarr1804/VisionOSLib/refs/heads/main/VisionOSLib.lua"))()
 ```
 
 ## Features
